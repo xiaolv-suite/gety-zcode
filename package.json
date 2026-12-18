@@ -16,7 +16,7 @@
 	"files": [
 		"dist/main.js",
 		"dist/main.js.map",
-		"icon.svg",
+		"icon.png",
 		"CHANGELOG.md",
 		"THIRD_PARTY_NOTICES.md"
 	],
@@ -36,7 +36,7 @@
 			"data-source"
 		],
 		"entry": "dist/main.js",
-		"icon": "icon.svg",
+		"icon": "icon.png",
 		"description": "只读同步 ZCode 会话历史：会话标题、项目目录与用户/助手对话全文索引为可检索 Markdown，按时间增量、分轮预算、零写入。Read-only sync of ZCode session history as searchable Markdown.",
 		"author": {
 			"name": "xiaolv-suite",
