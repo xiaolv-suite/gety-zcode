@@ -1,0 +1,59 @@
+{
+	"id": "xiaolv-zcode",
+	"name": "ZCode 会话",
+	"version": "0.1.0",
+	"min_gety_app_version": "0.7.0",
+	"sync_version": 1,
+	"capabilities": [
+		"data-source"
+	],
+	"entry": "dist/main.js",
+	"icon": "icon.svg",
+	"description": "只读同步 ZCode 会话历史：会话标题、项目目录与用户/助手对话全文索引为可检索 Markdown，按时间增量、分轮预算、零写入。Read-only sync of ZCode session history as searchable Markdown.",
+	"author": {
+		"name": "xiaolv-suite",
+		"url": "https://github.com/xiaolv-suite"
+	},
+	"schedule": {
+		"strategy": "interval",
+		"interval_seconds": 1800
+	},
+	"permissions": {
+		"read": [
+			{
+				"config_field": "db_dir"
+			}
+		]
+	},
+	"config": {
+		"fields": [
+			{
+				"id": "db_dir",
+				"title": "ZCode 会话库目录",
+				"type": "directory",
+				"required": true,
+				"description": "包含 db.sqlite 的目录（ZCode 主目录下 cli\\db），例如 D:\\…\\home-zcode\\cli\\db。连接器对该目录只读；凭据与无关文件不会进入索引或日志。"
+			},
+			{
+				"id": "max_sessions_per_poll",
+				"title": "每轮最多同步会话数",
+				"type": "number",
+				"default_value": 30,
+				"placeholder": "30",
+				"description": "1–200。首次全量自动分轮：按会话最近更新时间从新到旧逐轮补齐。"
+			}
+		]
+	},
+	"schema": {
+		"extra_gety_indexed_fields": [
+			{
+				"field": "project",
+				"strategy": "fast_text"
+			},
+			{
+				"field": "session_id",
+				"strategy": "fast_text"
+			}
+		]
+	}
+}
