@@ -5,6 +5,34 @@ import { contentHash } from './state.ts';
 
 /** 会话正文截断上限（字符）：超大会话保留头部即可检索，完整内容仍在 ZCode 里。 */
 export const MAX_DOC_CHARS = 120_000;
+/** 单条发言截断上限：防止一条注入长文把整篇文档刷屏（Codex 连接器的教训）。 */
+export const MAX_LINE_CHARS = 4_000;
+
+/**
+ * 内容降噪：剥离注入的脚手架文本（system-reminder 块、# Environment 环境注入段等）。
+ * 剥完为空的发言整段跳过——「exec 刷屏」类问题的防线。
+ */
+export function stripNoise(text: string): string {
+	// 注入的 system-reminder 块（可能多段）。
+	let cleaned = text.replace(
+		/<system-reminder>[\s\S]*?<\/system-reminder>/g,
+		'',
+	);
+	// 开头的 # Environment 环境注入段（到下一个空行+非标题行为止）。
+	cleaned = cleaned.replace(
+		/^# Environment[\s\S]*?(?=\n\n[^#\n]|\n\n# (?!Environment)|$)/,
+		'',
+	);
+	// 残留的半个 system-reminder（只有开头标记的截断块）。
+	cleaned = cleaned.replace(/\n?<system-reminder>[\s\S]*/, '');
+	return cleaned.trim();
+}
+
+/** 单条发言超长截断。 */
+export function clampLine(text: string): string {
+	if (text.length <= MAX_LINE_CHARS) return text;
+	return `${text.slice(0, MAX_LINE_CHARS)}\n\n> （本条过长，已截断）`;
+}
 
 export const DOC_ID_PREFIX = 'xiaolv-zcode:session:';
 export const STATUS_DOC_ID = 'xiaolv-zcode:sync-status';
@@ -44,11 +72,14 @@ export function renderSessionDoc(
 ): RenderedDoc {
 	const roleLabel = (role: string): string =>
 		role === 'user' ? '用户' : role === 'assistant' ? '助手' : role;
+	const userCount = lines.filter((line) => line.role === 'user').length;
+	const assistantCount =
+		lines.filter((line) => line.role === 'assistant').length;
 	const parts: string[] = [`# ${title}`, ''];
 	parts.push(
 		`- 项目目录：${directory ?? '未知'}`,
 		`- 会话 id：${sessionId}`,
-		`- 消息数：${messageCount}`,
+		`- 消息数：${messageCount}（用户 ${userCount} 条 · 助手 ${assistantCount} 条）`,
 		`- 创建：${(toRfc3339(createdMs) ?? '未知').slice(0, 10)} · 最近更新：${
 			(toRfc3339(updatedMs) ?? '未知').slice(0, 10)
 		}`,
@@ -58,7 +89,12 @@ export function renderSessionDoc(
 	} else {
 		parts.push('', '## 对话记录');
 		for (const line of lines) {
-			parts.push('', `### ${roleLabel(line.role)}`, '', line.text);
+			parts.push(
+				'',
+				`### ${roleLabel(line.role)}`,
+				'',
+				clampLine(stripNoise(line.text)),
+			);
 		}
 	}
 	let content = parts.join('\n');

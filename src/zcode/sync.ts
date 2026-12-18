@@ -73,11 +73,18 @@ async function* runSyncInner(
 	try {
 		const sessions = listSessions(db);
 		const byId = new Map(sessions.map((s) => [s.id, s]));
+		// since_days 范围下界：0 = 全部历史。
+		const minUpdated = config.sinceDays > 0
+			? Date.now() - config.sinceDays * 24 * 60 * 60 * 1000
+			: 0;
 
 		// 2. diff：库里已删除的会话 → 删文档并移除条目。
 		let removed = 0;
 		for (const id of Object.keys(state.repos)) {
-			if (!byId.has(id)) {
+			const meta = byId.get(id);
+			const outOfRange = meta != null && minUpdated > 0 &&
+				meta.timeUpdated < minUpdated;
+			if (!byId.has(id) || outOfRange) {
 				updates.push(del(docId(id)));
 				delete state.repos[id];
 				removed += 1;
@@ -86,8 +93,9 @@ async function* runSyncInner(
 		stats.deleted += removed;
 		if (updates.length >= BATCH_SIZE) yield* flush(updates, state);
 
-		// 3. 找出脏会话：新会话、或 time_updated 晚于上次同步。
+		// 3. 找出脏会话：新会话、或 time_updated 晚于上次同步；since_days 范围外剔除。
 		const dirty: SessionMeta[] = sessions.filter((session) => {
+			if (minUpdated > 0 && session.timeUpdated < minUpdated) return false;
 			const entry = state.repos[session.id];
 			if (!entry) return true;
 			return session.timeUpdated > entry.at;
@@ -150,7 +158,9 @@ function syncSession(
 	};
 	entry.lr = Date.now();
 
-	const texts: TranscriptLine[] = sessionTexts(db, session.id);
+	const texts: TranscriptLine[] = sessionTexts(db, session.id, {
+		includeReasoning: ctx.config.includeReasoning,
+	});
 	const count = messageCount(db, session.id);
 	const title = session.title ?? session.slug ?? session.id;
 	const rendered = renderSessionDoc(

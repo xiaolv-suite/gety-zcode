@@ -3,4 +3,6 @@
 export interface ManifestConfig {
 	db_dir: string;
 	max_sessions_per_poll: number;
+	since_days: number;
+	include_reasoning: boolean;
 }

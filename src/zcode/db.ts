@@ -76,6 +76,7 @@ export function listSessions(db: DatabaseSync): SessionMeta[] {
 export function sessionTexts(
 	db: DatabaseSync,
 	sessionId: string,
+	options: { includeReasoning: boolean },
 ): MessageTextRow[] {
 	const rows = db.prepare(
 		`SELECT m.sequence AS sequence,
@@ -95,13 +96,17 @@ export function sessionTexts(
 		} catch {
 			continue;
 		}
-		if (part?.type !== 'text') continue;
+		const isReasoning = part?.type === 'reasoning';
+		if (part == null) continue;
+		if (part.type !== 'text' && !(isReasoning && options.includeReasoning)) {
+			continue;
+		}
 		const text = typeof part.text === 'string' ? part.text.trim() : '';
 		if (!text) continue;
 		out.push({
 			sequence: Number(row.sequence ?? 0),
 			role: String(row.role),
-			text,
+			text: isReasoning ? `💭（推理）${text}` : text,
 		});
 	}
 	return out;

@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { normalizeConfig } from '../../src/zcode/config.ts';
 import { normalizeState, type ZcodeState } from '../../src/zcode/state.ts';
 import { runSync } from '../../src/zcode/sync.ts';
-import { MAX_DOC_CHARS, toRfc3339 } from '../../src/zcode/render.ts';
+import {
+	clampLine,
+	MAX_DOC_CHARS,
+	stripNoise,
+	toRfc3339,
+} from '../../src/zcode/render.ts';
 
 /** 造一个最小可用的 ZCode 会话库（表结构按线上库的列裁剪）。 */
 /** 显式临时基目录：Deno 2.8 对 makeTempDir 有独立权限门；mkdirSync + 正斜杠路径在测试权限下可用。 */
@@ -394,4 +399,22 @@ Deno.test('toRfc3339：一律 UTC，无时区漂移；非法输入返回 null', 
 	assert.equal(toRfc3339(-5), null);
 	assert.equal(toRfc3339(Number.NaN), null);
 	assert.equal(toRfc3339(1700000000000), '2023-11-14T22:13:20.000Z');
+});
+
+Deno.test('stripNoise：剥 system-reminder 与 # Environment 注入段', () => {
+	const noisy = [
+		'<system-reminder>环境注入内容 xx</system-reminder>真实问题继续',
+		'# Environment\nYou have been invoked in the following environment:\nagent 段落',
+		'前半段<system-reminder>提醒</system-reminder>后半段',
+	].map(stripNoise);
+	assert.equal(noisy[0], '真实问题继续');
+	assert.equal(noisy[1], '');
+	assert.ok(noisy[2].includes('前半段') && noisy[2].includes('后半段'));
+});
+
+Deno.test('clampLine：单条超长截断留提示', () => {
+	assert.equal(clampLine('short'), 'short');
+	const clamped = clampLine('x'.repeat(5000));
+	assert.ok(clamped.length < 4500);
+	assert.ok(clamped.includes('已截断'));
 });

@@ -15,7 +15,9 @@ function normalizeConfig(raw) {
   }
   return {
     dbDir,
-    maxSessionsPerPoll: clampInt(config.max_sessions_per_poll, 30, 1, 200)
+    maxSessionsPerPoll: clampInt(config.max_sessions_per_poll, 30, 1, 200),
+    sinceDays: clampInt(config.since_days, 0, 0, 36500),
+    includeReasoning: config.include_reasoning === true
   };
 }
 
@@ -129,7 +131,7 @@ function listSessions(db) {
     timeUpdated: Number(row.time_updated ?? 0)
   }));
 }
-function sessionTexts(db, sessionId) {
+function sessionTexts(db, sessionId, options) {
   const rows = db.prepare(`SELECT m.sequence AS sequence,
 			json_extract(m.data, '$.role') AS role,
 			p.data AS pdata
@@ -146,13 +148,17 @@ function sessionTexts(db, sessionId) {
     } catch {
       continue;
     }
-    if (part?.type !== "text") continue;
+    const isReasoning = part?.type === "reasoning";
+    if (part == null) continue;
+    if (part.type !== "text" && !(isReasoning && options.includeReasoning)) {
+      continue;
+    }
     const text = typeof part.text === "string" ? part.text.trim() : "";
     if (!text) continue;
     out.push({
       sequence: Number(row.sequence ?? 0),
       role: String(row.role),
-      text
+      text: isReasoning ? `\u{1F4AD}\uFF08\u63A8\u7406\uFF09${text}` : text
     });
   }
   return out;
@@ -163,6 +169,19 @@ function messageCount(db, sessionId) {
 
 // src/zcode/render.ts
 var MAX_DOC_CHARS = 12e4;
+var MAX_LINE_CHARS = 4e3;
+function stripNoise(text) {
+  let cleaned = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
+  cleaned = cleaned.replace(/^# Environment[\s\S]*?(?=\n\n[^#\n]|\n\n# (?!Environment)|$)/, "");
+  cleaned = cleaned.replace(/\n?<system-reminder>[\s\S]*/, "");
+  return cleaned.trim();
+}
+function clampLine(text) {
+  if (text.length <= MAX_LINE_CHARS) return text;
+  return `${text.slice(0, MAX_LINE_CHARS)}
+
+> \uFF08\u672C\u6761\u8FC7\u957F\uFF0C\u5DF2\u622A\u65AD\uFF09`;
+}
 var DOC_ID_PREFIX = "xiaolv-zcode:session:";
 var STATUS_DOC_ID = "xiaolv-zcode:sync-status";
 function docId(sessionId) {
@@ -174,17 +193,19 @@ function toRfc3339(ms) {
 }
 function renderSessionDoc(sessionId, title, directory, createdMs, updatedMs, messageCount2, lines) {
   const roleLabel = (role) => role === "user" ? "\u7528\u6237" : role === "assistant" ? "\u52A9\u624B" : role;
+  const userCount = lines.filter((line) => line.role === "user").length;
+  const assistantCount = lines.filter((line) => line.role === "assistant").length;
   const parts = [
     `# ${title}`,
     ""
   ];
-  parts.push(`- \u9879\u76EE\u76EE\u5F55\uFF1A${directory ?? "\u672A\u77E5"}`, `- \u4F1A\u8BDD id\uFF1A${sessionId}`, `- \u6D88\u606F\u6570\uFF1A${messageCount2}`, `- \u521B\u5EFA\uFF1A${(toRfc3339(createdMs) ?? "\u672A\u77E5").slice(0, 10)} \xB7 \u6700\u8FD1\u66F4\u65B0\uFF1A${(toRfc3339(updatedMs) ?? "\u672A\u77E5").slice(0, 10)}`);
+  parts.push(`- \u9879\u76EE\u76EE\u5F55\uFF1A${directory ?? "\u672A\u77E5"}`, `- \u4F1A\u8BDD id\uFF1A${sessionId}`, `- \u6D88\u606F\u6570\uFF1A${messageCount2}\uFF08\u7528\u6237 ${userCount} \u6761 \xB7 \u52A9\u624B ${assistantCount} \u6761\uFF09`, `- \u521B\u5EFA\uFF1A${(toRfc3339(createdMs) ?? "\u672A\u77E5").slice(0, 10)} \xB7 \u6700\u8FD1\u66F4\u65B0\uFF1A${(toRfc3339(updatedMs) ?? "\u672A\u77E5").slice(0, 10)}`);
   if (lines.length === 0) {
     parts.push("", "\uFF08\u8BE5\u4F1A\u8BDD\u6CA1\u6709\u53EF\u68C0\u7D22\u7684\u5BF9\u8BDD\u6587\u672C\uFF09");
   } else {
     parts.push("", "## \u5BF9\u8BDD\u8BB0\u5F55");
     for (const line of lines) {
-      parts.push("", `### ${roleLabel(line.role)}`, "", line.text);
+      parts.push("", `### ${roleLabel(line.role)}`, "", clampLine(stripNoise(line.text)));
     }
   }
   let content = parts.join("\n");
@@ -270,9 +291,12 @@ async function* runSyncInner(ctx, nowIso) {
       s.id,
       s
     ]));
+    const minUpdated = config.sinceDays > 0 ? Date.now() - config.sinceDays * 24 * 60 * 60 * 1e3 : 0;
     let removed = 0;
     for (const id of Object.keys(state.repos)) {
-      if (!byId.has(id)) {
+      const meta = byId.get(id);
+      const outOfRange = meta != null && minUpdated > 0 && meta.timeUpdated < minUpdated;
+      if (!byId.has(id) || outOfRange) {
         updates.push(del(docId(id)));
         delete state.repos[id];
         removed += 1;
@@ -281,6 +305,7 @@ async function* runSyncInner(ctx, nowIso) {
     stats.deleted += removed;
     if (updates.length >= BATCH_SIZE) yield* flush(updates, state);
     const dirty = sessions.filter((session) => {
+      if (minUpdated > 0 && session.timeUpdated < minUpdated) return false;
       const entry = state.repos[session.id];
       if (!entry) return true;
       return session.timeUpdated > entry.at;
@@ -324,7 +349,9 @@ function syncSession(db, ctx, session, updates, stats) {
     lr: 0
   };
   entry.lr = Date.now();
-  const texts = sessionTexts(db, session.id);
+  const texts = sessionTexts(db, session.id, {
+    includeReasoning: ctx.config.includeReasoning
+  });
   const count = messageCount(db, session.id);
   const title = session.title ?? session.slug ?? session.id;
   const rendered = renderSessionDoc(session.id, title, session.directory, session.timeCreated, session.timeUpdated, count, texts);

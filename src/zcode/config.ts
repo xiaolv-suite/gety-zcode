@@ -4,6 +4,10 @@ export interface NormalizedConfig {
 	/** ZCode 会话库目录（包含 db.sqlite）。 */
 	dbDir: string;
 	maxSessionsPerPoll: number;
+	/** 只同步最近 N 天的会话；0 = 全部。 */
+	sinceDays: number;
+	/** 是否把助手推理（reasoning）文本编入转录。 */
+	includeReasoning: boolean;
 }
 
 function clampInt(
@@ -30,5 +34,7 @@ export function normalizeConfig(raw: unknown): NormalizedConfig {
 	return {
 		dbDir,
 		maxSessionsPerPoll: clampInt(config.max_sessions_per_poll, 30, 1, 200),
+		sinceDays: clampInt(config.since_days, 0, 0, 36500),
+		includeReasoning: config.include_reasoning === true,
 	};
 }
