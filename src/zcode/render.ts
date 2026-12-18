@@ -82,7 +82,10 @@ export function renderSessionDoc(
 		role === 'user' ? '用户' : role === 'assistant' ? '助手' : role;
 	// 降噪后仍留下正文的发言才算轮次；纯标签/注入文本整条剔除。
 	const visible = lines
-		.map((line) => ({ role: line.role, text: clampLine(stripNoise(line.text)) }))
+		.map((line) => ({
+			role: line.role,
+			text: clampLine(stripNoise(line.text)),
+		}))
 		.filter((line) => line.text.length > 0);
 	const userCount = visible.filter((line) => line.role === 'user').length;
 	const assistantCount =

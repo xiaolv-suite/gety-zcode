@@ -174,6 +174,9 @@ function stripNoise(text) {
   let cleaned = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
   cleaned = cleaned.replace(/^# Environment[\s\S]*?(?=\n\n[^#\n]|\n\n# (?!Environment)|$)/, "");
   cleaned = cleaned.replace(/\n?<system-reminder>[\s\S]*/, "");
+  cleaned = cleaned.replace(/<(?:total_tokens|token_count|usage|cost)[\w-]*>[^<]*<\/[\w-]+>/gi, "");
+  const withoutTags = cleaned.replace(/<[^>]{1,80}>/g, "").trim();
+  if (!withoutTags) return "";
   return cleaned.trim();
 }
 function clampLine(text) {
@@ -193,19 +196,23 @@ function toRfc3339(ms) {
 }
 function renderSessionDoc(sessionId, title, directory, createdMs, updatedMs, messageCount2, lines) {
   const roleLabel = (role) => role === "user" ? "\u7528\u6237" : role === "assistant" ? "\u52A9\u624B" : role;
-  const userCount = lines.filter((line) => line.role === "user").length;
-  const assistantCount = lines.filter((line) => line.role === "assistant").length;
+  const visible = lines.map((line) => ({
+    role: line.role,
+    text: clampLine(stripNoise(line.text))
+  })).filter((line) => line.text.length > 0);
+  const userCount = visible.filter((line) => line.role === "user").length;
+  const assistantCount = visible.filter((line) => line.role === "assistant").length;
   const parts = [
     `# ${title}`,
     ""
   ];
   parts.push(`- \u9879\u76EE\u76EE\u5F55\uFF1A${directory ?? "\u672A\u77E5"}`, `- \u4F1A\u8BDD id\uFF1A${sessionId}`, `- \u6D88\u606F\u6570\uFF1A${messageCount2}\uFF08\u7528\u6237 ${userCount} \u6761 \xB7 \u52A9\u624B ${assistantCount} \u6761\uFF09`, `- \u521B\u5EFA\uFF1A${(toRfc3339(createdMs) ?? "\u672A\u77E5").slice(0, 10)} \xB7 \u6700\u8FD1\u66F4\u65B0\uFF1A${(toRfc3339(updatedMs) ?? "\u672A\u77E5").slice(0, 10)}`);
-  if (lines.length === 0) {
+  if (visible.length === 0) {
     parts.push("", "\uFF08\u8BE5\u4F1A\u8BDD\u6CA1\u6709\u53EF\u68C0\u7D22\u7684\u5BF9\u8BDD\u6587\u672C\uFF09");
   } else {
     parts.push("", "## \u5BF9\u8BDD\u8BB0\u5F55");
-    for (const line of lines) {
-      parts.push("", `### ${roleLabel(line.role)}`, "", clampLine(stripNoise(line.text)));
+    for (const line of visible) {
+      parts.push("", `### ${roleLabel(line.role)}`, "", line.text);
     }
   }
   let content = parts.join("\n");
