@@ -25,6 +25,14 @@ export function stripNoise(text: string): string {
 	);
 	// 残留的半个 system-reminder（只有开头标记的截断块）。
 	cleaned = cleaned.replace(/\n?<system-reminder>[\s\S]*/, '');
+	// ZCode 的 token 记账伪消息：元数据标签连同内部值整段删除。
+	cleaned = cleaned.replace(
+		/<(?:total_tokens|token_count|usage|cost)[\w-]*>[^<]*<\/[\w-]+>/gi,
+		'',
+	);
+	// 剩下只剩零散标签、没有任何正文 → 整条是噪音。
+	const withoutTags = cleaned.replace(/<[^>]{1,80}>/g, '').trim();
+	if (!withoutTags) return '';
 	return cleaned.trim();
 }
 
@@ -72,9 +80,13 @@ export function renderSessionDoc(
 ): RenderedDoc {
 	const roleLabel = (role: string): string =>
 		role === 'user' ? '用户' : role === 'assistant' ? '助手' : role;
-	const userCount = lines.filter((line) => line.role === 'user').length;
+	// 降噪后仍留下正文的发言才算轮次；纯标签/注入文本整条剔除。
+	const visible = lines
+		.map((line) => ({ role: line.role, text: clampLine(stripNoise(line.text)) }))
+		.filter((line) => line.text.length > 0);
+	const userCount = visible.filter((line) => line.role === 'user').length;
 	const assistantCount =
-		lines.filter((line) => line.role === 'assistant').length;
+		visible.filter((line) => line.role === 'assistant').length;
 	const parts: string[] = [`# ${title}`, ''];
 	parts.push(
 		`- 项目目录：${directory ?? '未知'}`,
@@ -84,17 +96,12 @@ export function renderSessionDoc(
 			(toRfc3339(updatedMs) ?? '未知').slice(0, 10)
 		}`,
 	);
-	if (lines.length === 0) {
+	if (visible.length === 0) {
 		parts.push('', '（该会话没有可检索的对话文本）');
 	} else {
 		parts.push('', '## 对话记录');
-		for (const line of lines) {
-			parts.push(
-				'',
-				`### ${roleLabel(line.role)}`,
-				'',
-				clampLine(stripNoise(line.text)),
-			);
+		for (const line of visible) {
+			parts.push('', `### ${roleLabel(line.role)}`, '', line.text);
 		}
 	}
 	let content = parts.join('\n');

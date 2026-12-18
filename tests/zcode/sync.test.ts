@@ -418,3 +418,28 @@ Deno.test('clampLine：单条超长截断留提示', () => {
 	assert.ok(clamped.length < 4500);
 	assert.ok(clamped.includes('已截断'));
 });
+
+Deno.test('纯 XML 标签记账伪消息被整条剔除', async () => {
+	const dir = makeTempDir();
+	const db = makeDb(dir);
+	addSession(db, 's1', '发任务', 'D:\p', 1700000000000, 1700000100000, [
+		{ role: 'user', text: '<total_tokens>14978746 tokens left</total_tokens>' },
+		{ role: 'user', text: '真实的问题' },
+		{ role: 'assistant', text: '<total_tokens>7 tokens left</total_tokens>' },
+		{ role: 'assistant', text: '真实的回答' },
+	]);
+	db.close();
+	try {
+		const { batches } = await collect(runSync(ctx(dir, {})));
+		const up = batches.flatMap((b) => b.updates).find((u) =>
+			u.kind === 'upsert' && u.doc.id === 'xiaolv-zcode:session:s1'
+		);
+		assert.ok(up && up.kind === 'upsert');
+		const content = String(up.doc.content);
+		assert.ok(!content.includes('total_tokens'), '记账标签不应出现');
+		assert.ok(content.includes('真实的问题'));
+		assert.ok(content.includes('真实的回答'));
+	} finally {
+		await Deno.remove(dir, { recursive: true });
+	}
+});

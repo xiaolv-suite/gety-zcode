@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1（2026-12-19）
+
+- 过滤 ZCode 写入的纯 XML 标签记账伪消息（如 <total_tokens>…tokens left…），不再刷屏；
+- 轮次统计改为按降噪后可见发言计数。
+
 ## 0.2.0（2026-12-19）
 
 - 内容降噪：剥离 system-reminder 注入块与 # Environment 环境注入段，剥空整段跳过（对付「exec 刷屏」）；
